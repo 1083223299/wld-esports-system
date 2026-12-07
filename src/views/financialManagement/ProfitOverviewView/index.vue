@@ -55,7 +55,6 @@ const filter = reactive({
   clubId: '',
   playerId: '',
   specKeyword: '',
-  orderNo: '',
 });
 
 /* ===== 渠道字典：以后端编码为准（如企微为 C1793277216285002），平级渲染，不做上层归并 ===== */
@@ -199,7 +198,6 @@ const searchFields = computed(() => [
     loading: specSource.loading.value,
     options: specSource.options.value,
   },
-  { prop: 'orderNo', label: '订单号', type: 'input', placeholder: '请输入平台订单号' },
 ]);
 
 /* ===== 接口数据 ===== */
@@ -236,7 +234,6 @@ function buildProfitParams() {
     clubId: filter.clubId,
     playerId: filter.playerId,
     specKeyword: filter.specKeyword,
-    orderNo: filter.orderNo,
   };
 }
 
@@ -389,7 +386,6 @@ function handleReset() {
     clubId: '',
     playerId: '',
     specKeyword: '',
-    orderNo: '',
   });
   fetchProfitData();
 }
