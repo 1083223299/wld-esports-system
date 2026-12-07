@@ -162,6 +162,12 @@ const routes = [
             meta: { title: '订单列表', roles: ALL_ROLES },
           },
           {
+            path: '/voucher-audit-reviews',
+            name: 'VoucherAuditReviews',
+            component: () => import('../views/orderManagement/VoucherAuditReviewView/index.vue'),
+            meta: { title: '凭证审核校准', roles: ['admin', 'service', 'audit'] },
+          },
+          {
             path: 'approvals',
             name: 'OrderApprovals',
             component: () => import('../views/orderManagement/OrderApprovalView/index.vue'),
@@ -186,10 +192,22 @@ const routes = [
       {
         path: 'finance',
         name: 'Finance',
-        redirect: '/finance/wallet-detail',
+        redirect: '/finance/profit-overview',
         alwaysShow: true,
         meta: { title: '财务管理', icon: 'layout_icon6', roles: ['admin', 'finance'] },
         children: [
+          {
+            path: 'profit-overview',
+            name: 'ProfitOverview',
+            component: () => import('../views/financialManagement/ProfitOverviewView/index.vue'),
+            meta: { title: '经营收益', roles: ['admin', 'finance'] },
+          },
+          {
+            path: 'fund-expenses',
+            name: 'FundExpenses',
+            component: () => import('../views/financialManagement/FundExpenseView/index.vue'),
+            meta: { title: '资金支出', roles: ['admin', 'finance'] },
+          },
           {
             path: 'wallet-detail',
             name: 'WalletDetail',

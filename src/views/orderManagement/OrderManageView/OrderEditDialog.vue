@@ -5,6 +5,9 @@ import { TYPE_OPTIONS, slotSourceText, orderApi } from '../../../api/modules/ord
 import { fileApi } from '../../../api/modules/file';
 import { CLIENT_OPTIONS, STATUS_CLASS } from './mockData';
 import OrderLogTimeline from './OrderLogTimeline.vue';
+import OrderDeductLedger from './OrderDeductLedger.vue';
+import OrderDialogTabs from './OrderDialogTabs.vue';
+import OrderCompensationTab from './OrderCompensationTab.vue';
 
 /**
  * 订单编辑弹窗内容（接口联调 + 原型 UI 恢复，依据最新 OpenAPI 2026-10-21）
@@ -27,8 +30,23 @@ const props = defineProps({
   logs: { type: Array, default: () => [] },
   editApproval: { type: Object, default: null },
   claimMode: { type: Boolean, default: false },
+  activeTab: { type: String, default: 'detail' },
 });
-const emit = defineEmits(['save', 'request-edit']);
+const emit = defineEmits(['save', 'request-edit', 'update:activeTab', 'compensation-registered']);
+
+const activeTab = computed({
+  get: () => props.activeTab,
+  set: (value) => emit('update:activeTab', value),
+});
+const showCompensationTab = computed(() => props.row.canRegisterCompensation === true);
+const dialogTabs = computed(() => [
+  { key: 'detail', label: '详情' },
+  ...(showCompensationTab.value ? [{ key: 'compensation', label: '补偿登记' }] : []),
+]);
+
+watch(showCompensationTab, (canCompensate) => {
+  if (activeTab.value === 'compensation' && !canCompensate) activeTab.value = 'detail';
+});
 
 const { show } = useToast();
 const editApprovalLabel = computed(() => ({
@@ -405,11 +423,15 @@ defineExpose({ submit });
 </script>
 
 <template>
-  <div class="order-edit" @paste="pasteQrImage">
+  <div class="order-edit-tabs">
+    <OrderDialogTabs v-if="showCompensationTab" :model-value="activeTab" :tabs="dialogTabs" @update:model-value="activeTab = $event" />
+    <div v-show="activeTab === 'detail'" class="order-edit-tab-pane">
+      <div class="order-edit" @paste="pasteQrImage">
     <section v-if="row.payVoucherUrl" class="edit-section">
       <h4>支付凭证（仅平台内部可见）</h4>
       <el-image :src="row.payVoucherUrl" style="width: 120px; height: 120px" fit="contain" alt="支付凭证" :preview-src-list="[row.payVoucherUrl]" preview-teleported />
     </section>
+
     <!-- 所属客服（只读；修改入口在列表领取人列铅笔 → 独立弹窗 PUT /{id}/owner） -->
     <section class="edit-section">
       <h4>所属客服</h4>
@@ -583,6 +605,8 @@ defineExpose({ submit });
       </div>
     </section>
 
+    <OrderDeductLedger :row="row" />
+
     <section v-if="canDisplayHold" class="edit-section">
       <h4>存单</h4>
       <div class="form-row">
@@ -677,7 +701,6 @@ defineExpose({ submit });
       <p v-if="profitState.error" class="muted-text">{{ profitState.error }}</p>
     </section>
 
-    <!-- 订单日志（接口：logs） -->
     <section class="edit-section">
       <h4>订单日志</h4>
       <OrderLogTimeline :logs="logs" />
@@ -748,16 +771,41 @@ defineExpose({ submit });
       <textarea v-model="form.systemRemark" :readonly="isHoldOnlyOrder" class="remark-area" rows="3" maxlength="200" placeholder="请输入系统备注"></textarea>
       <div class="char-count">{{ form.systemRemark.length }}/200</div>
     </section>
+      </div>
+    </div>
+    <div v-if="showCompensationTab" v-show="activeTab === 'compensation'" class="order-edit-compensation-pane">
+      <OrderCompensationTab :row="row" @success="emit('compensation-registered', $event)" />
+    </div>
   </div>
 </template>
 
 <style scoped>
-.order-edit {
+.order-edit-tabs {
   display: grid;
-  gap: 16px;
+  gap: 0;
+  min-width: 0;
+}
+
+.order-edit-tab-pane {
   max-height: 62vh;
   overflow: auto;
   padding-right: 4px;
+}
+
+.order-edit-compensation-pane {
+  max-height: 62vh;
+  overflow: auto;
+  padding-right: 4px;
+}
+
+.order-edit-compensation-pane {
+  display: grid;
+  gap: 16px;
+}
+
+.order-edit {
+  display: grid;
+  gap: 16px;
 }
 
 .edit-section {

@@ -488,6 +488,14 @@ const rawOrderItems = ref([]);
 const total = ref(0);
 const loading = ref(false);
 
+/* ===== 当前筛选全量合计（仅管理端 GET /api/admin/orders 分页响应返回） =====
+ * sumAmount：订单金额合计（同列表 amount）；sumDispatchAmount：派单价合计（同列表 dispatchAmount）。
+ * 与 total 同筛选、为全量而非当前页，无数据时后端返回 0；俱乐部/打手列表不返回这两个字段。
+ * 因此用「有字段再显示」控制：仅管理端可见，不额外按后台角色判断，后端字段上线后自动生效。 */
+const sumAmount = ref(0);
+const sumDispatchAmount = ref(0);
+const hasSums = ref(false);
+
 /**
  * 后端订单标签枚举 → 中文（列表/详情已返回；新 OpenAPI 枚举：
  * CALL/STUCK/WAIT_SHIP/SHIPPED/AFTER_SALE/FROZEN/TRANSFER/PARTIAL_REFUND/REFUNDED）
@@ -558,6 +566,9 @@ function mapOrderRow(item = {}) {
     id: item.id,
     canUnfreeze: item.canUnfreeze === true,
     canRollback: item.canRollback === true,
+    canRegisterCompensation: item.canRegisterCompensation == null
+      ? null
+      : item.canRegisterCompensation === true,
     orderNo: item.orderNo || '',
     thirdOrderNo: item.thirdOrderNo || '',
     channel: channelDisplayName(item.channelCode),
@@ -731,6 +742,12 @@ async function fetchList() {
     rawOrderItems.value = list;
     rows.value = list.map(mapOrderRow);
     total.value = (res && res.total) || 0;
+    // 合计：当前筛选全量（非当前页）；仅当管理端分页响应同时带回这两个字段时才展示
+    const hasAmountField = res != null && res.sumAmount !== undefined && res.sumAmount !== null;
+    const hasDispatchField = res != null && res.sumDispatchAmount !== undefined && res.sumDispatchAmount !== null;
+    hasSums.value = hasAmountField && hasDispatchField;
+    sumAmount.value = hasAmountField ? (Number(res.sumAmount) || 0) : 0;
+    sumDispatchAmount.value = hasDispatchField ? (Number(res.sumDispatchAmount) || 0) : 0;
     waitClaimCount.value = Number(res?.statusCounts?.WAIT_CLAIM) || 0;
     orderListFeedCount.value = 0;
     claimFeedCount.value = 0;
@@ -745,6 +762,10 @@ async function fetchList() {
     rows.value = [];
     total.value = 0;
     waitClaimCount.value = 0;
+    // 请求失败时隐藏合计，避免展示上一次筛选的过期数值
+    hasSums.value = false;
+    sumAmount.value = 0;
+    sumDispatchAmount.value = 0;
   } finally {
     loading.value = false;
   }
@@ -778,11 +799,6 @@ function refreshOrderList() {
 }
 
 function openClaim(row) {
-  if (!canClaim(row)) {
-    show('该订单当前不可认领，请刷新订单列表', 'warning');
-    fetchList();
-    return;
-  }
   openEdit(row, { skipGuard: true, claimMode: true });
 }
 
@@ -1045,6 +1061,7 @@ async function syncAfterSale(row) {
 const detailVisible = ref(false);
 const detailRow = ref(null);
 const detailLogs = ref([]);
+const detailActiveTab = ref('detail');
 
 const editRequestVisible = ref(false);
 const editRequestSubmitting = ref(false);
@@ -1130,13 +1147,44 @@ function mapDetail(item = {}) {
     slots: (item.slots || []).map((s) => ({ ...s })),
     freezeReason: item.freezeReason || '',
     rejectCount: item.rejectCount || 0,
+    deductLedgerBalance: item.deductLedgerBalance ?? null,
+    deductTotalIn: item.deductTotalIn ?? null,
+    compensationTotal: item.compensationTotal ?? null,
+    deductEntries: Array.isArray(item.deductEntries) ? item.deductEntries : [],
+    canRegisterCompensation: item.canRegisterCompensation == null
+      ? null
+      : item.canRegisterCompensation === true,
   };
 }
 
+async function handleCompensationRegistered(orderId) {
+  fetchList();
+  try {
+    const updated = mapDetail(await orderApi.detail(orderId));
+    if (updated.canRegisterCompensation == null) {
+      updated.canRegisterCompensation = rows.value.find(
+        (row) => String(row.id) === String(orderId)
+      )?.canRegisterCompensation ?? null;
+    }
+    if (String(detailRow.value?.id) === String(orderId)) Object.assign(detailRow.value, updated);
+    if (String(editRow.value?.id) === String(orderId)) Object.assign(editRow.value, updated);
+  } catch {
+    /* 错误提示由 request.js 统一弹出 */
+  }
+}
+
 async function openDetail(row) {
+  detailActiveTab.value = 'detail';
   try {
     const [detail, logs] = await Promise.all([orderApi.detail(row.id), orderApi.logs(row.id)]);
-    detailRow.value = { ...mapDetail(detail), ...row };
+    const mappedDetail = mapDetail(detail);
+    detailRow.value = {
+      ...mappedDetail,
+      ...row,
+      canRegisterCompensation: detail.canRegisterCompensation == null
+        ? row.canRegisterCompensation
+        : mappedDetail.canRegisterCompensation,
+    };
     detailLogs.value = (logs || []).map((l) => ({
       time: l.createdAt || '',
       text: l.content || '',
@@ -1155,6 +1203,7 @@ const editLoading = ref(false);
 const editSaving = ref(false);
 const editRow = ref(null);
 const editLogs = ref([]);
+const editActiveTab = ref('detail');
 const editDialogRef = ref(null);
 const editClaimMode = ref(false);
 const editClaimed = ref(false);
@@ -1169,6 +1218,7 @@ watch(editVisible, (visible) => {
 async function openEdit(row, options = {}) {
   editClaimMode.value = Boolean(options.claimMode);
   editClaimed.value = false;
+  editActiveTab.value = 'detail';
   if (!options.skipGuard && !canShow(row, '编辑')) return;
   editRow.value = null;
   editLoading.value = true;
@@ -1188,17 +1238,10 @@ async function openEdit(row, options = {}) {
       status: detail?.status != null && detail.status !== '' ? detailRow.status : row.status,
       statusCode: detail?.status != null && detail.status !== '' ? detail.status : row.statusCode,
       canClaim: detail?.canClaim == null ? row.canClaim : detail.canClaim === true,
+      canRegisterCompensation: detail?.canRegisterCompensation == null
+        ? row.canRegisterCompensation
+        : detailRow.canRegisterCompensation,
     };
-    if (options.claimMode ? !canClaim(current) : !canShow(current, '编辑')) {
-      editVisible.value = false;
-      show(
-        options.claimMode
-          ? '该订单状态已变化，无法认领，请刷新列表'
-          : '当前订单状态已变化，无法编辑，请刷新列表',
-        'warning'
-      );
-      return;
-    }
     if (current.gameId != null && current.specId != null) {
       let specs = [];
       try {
@@ -1241,13 +1284,7 @@ async function saveEdit(form) {
   const row = editRow.value;
   const isClaiming = editClaimMode.value && !editClaimed.value;
   if (!row || editSaving.value) return;
-  if (isClaiming && !canClaim(row)) {
-    show('该订单状态已变化，无法认领，请刷新列表', 'warning');
-    editVisible.value = false;
-    fetchList();
-    return;
-  }
-  if (!isClaiming && !editClaimMode.value && !canShow(row, '编辑')) return;
+  if (!isClaiming && !editClaimMode.value && !['admin', 'service'].includes(userRole.value)) return;
   const isStored = Boolean(row.depositStored || row.hold?.stored);
   const holdOnly = isStored || (row.statusCode === 'WAIT_CLAIM' && !editClaimMode.value);
   if (holdOnly && !form.holdUpdate) {
@@ -2548,15 +2585,30 @@ async function loadMidReplaceDetails(row) {
       detail.midReplaceWaiting === true ||
       row.midReplaceWaiting === true;
     if (alreadyReplaced) {
-      midReplaceCurrentRemainingAmount.value =
-        detail.midReplaceRemainAmount ?? row.midReplaceRemainAmount ?? null;
+      const remainingAmount = Number(detail.midReplaceRemainAmount ?? row.midReplaceRemainAmount);
+      midReplaceCurrentRemainingAmount.value = Number.isFinite(remainingAmount) ? remainingAmount : null;
     } else {
-      midReplaceCurrentRemainingAmount.value =
-        detail.midReplacePoolAmount ??
-        row.midReplacePoolAmount ??
-        detail.playerAmount ??
-        row.playerAmount ??
-        null;
+      const playerCount = Number(detail.playerCount ?? row.playerCount);
+      const singlePlayerAmount = Number(detail.playerAmount ?? row.playerAmount);
+      const playerAmountTotal = Number.isFinite(playerCount) && playerCount > 0 &&
+        Number.isFinite(singlePlayerAmount)
+        ? singlePlayerAmount * playerCount
+        : null;
+      const isNetPriceOrder = detail.requireClubNetPrice === true || row.requireClubNetPrice === true;
+      const initialPoolAmount = [
+        detail.midReplacePoolAmount,
+        row.midReplacePoolAmount,
+        ...(isNetPriceOrder ? [detail.clubNetPrice, row.clubNetPrice] : []),
+        detail.profit?.playerAmount,
+        row.profit?.playerAmount,
+        playerAmountTotal,
+      ].find((value) => {
+        if (value === null || value === undefined || value === '') return false;
+        return Number.isFinite(Number(value));
+      });
+      midReplaceCurrentRemainingAmount.value = initialPoolAmount == null
+        ? null
+        : Number(initialPoolAmount);
     }
     midReplaceFormReady.value = true;
   } catch {
@@ -2654,9 +2706,13 @@ async function openAudit(row) {
     auditRow.value = {
       ...mappedDetail,
       ...row,
+      canRegisterCompensation: detail.canRegisterCompensation == null
+        ? row.canRegisterCompensation
+        : mappedDetail.canRegisterCompensation,
       originalAmount: row.originalAmount ?? mappedDetail.originalAmount,
       amount: row.amount ?? mappedDetail.amount,
       dispatchAmount: row.dispatchAmount ?? mappedDetail.dispatchAmount,
+      systemRemark: detail.systemRemark == null ? row.systemRemark : mappedDetail.systemRemark,
     };
     auditLogs.value = (logs || []).map((l) => ({
       time: l.createdAt || '',
@@ -2914,11 +2970,26 @@ async function submitAudit({ pass, reason }) {
           <button v-if="canShow(row, '回退')" class="link-btn warning" :disabled="rollbackSubmitting" @click="rollbackRow(row)">回退</button>
         </div>
       </template>
+
+      <!-- 左下角合计（「共 N 条」左侧）：当前筛选全量、非当前页；仅管理端接口返回合计字段时展示 -->
+      <template v-if="hasSums" #footer-extra>
+        <div class="order-sums">
+          <span class="order-sums__label">合计</span>
+          <span class="order-sums__item">订单金额 <span class="order-sums__value">¥{{ money(sumAmount) }}</span></span>
+          <span class="order-sums__item">派单价 <span class="order-sums__value">¥{{ money(sumDispatchAmount) }}</span></span>
+        </div>
+      </template>
     </DataTable>
 
     <!-- 查看详情（接口：detail + logs） -->
     <AppModal v-model="detailVisible" title="查看" width="720px">
-      <OrderDetailDialog v-if="detailRow" :row="detailRow" :logs="detailLogs" />
+      <OrderDetailDialog
+        v-if="detailRow"
+        v-model:active-tab="detailActiveTab"
+        :row="detailRow"
+        :logs="detailLogs"
+        @compensation-registered="handleCompensationRegistered"
+      />
       <template #footer>
         <button class="btn btn-primary" @click="detailVisible = false">确定</button>
       </template>
@@ -2931,6 +3002,7 @@ async function submitAudit({ pass, reason }) {
       <OrderEditDialog
         v-if="editRow"
         ref="editDialogRef"
+        v-model:active-tab="editActiveTab"
         :row="editRow"
         :catalog="catalog"
         :logs="editLogs"
@@ -2938,10 +3010,11 @@ async function submitAudit({ pass, reason }) {
         :edit-approval="editRow.editApprovalStatus ? { status: editRow.editApprovalStatus } : null"
         @save="saveEdit"
         @request-edit="openEditRequest"
+        @compensation-registered="handleCompensationRegistered"
       />
       <template #footer>
         <button class="btn btn-plain" :disabled="editSaving" @click="editVisible = false">取消</button>
-        <button class="btn btn-primary" :disabled="editLoading || editSaving || !editRow || (!editClaimMode && !canSaveEdit(editRow))" data-shortcut-save :title="editClaimMode ? 'Ctrl+Enter 认领并保存' : 'Ctrl+Enter 保存'" @click="editDialogRef?.submit()">{{ editSaving ? '保存中…' : editClaimMode && !editClaimed ? '认领并保存' : '确定' }}</button>
+        <button v-if="editActiveTab === 'detail'" class="btn btn-primary" :disabled="editLoading || editSaving || !editRow || (!editClaimMode && !canSaveEdit(editRow))" data-shortcut-save :title="editClaimMode ? 'Ctrl+Enter 认领并保存' : 'Ctrl+Enter 保存'" @click="editDialogRef?.submit()">{{ editSaving ? '保存中…' : editClaimMode && !editClaimed ? '认领并保存' : '确定' }}</button>
       </template>
     </AppModal>
 
@@ -3651,7 +3724,13 @@ async function submitAudit({ pass, reason }) {
 
     <!-- 审核（接口：audit，pass/reason） -->
     <AppModal v-model="auditVisible" title="审核" width="620px">
-      <AuditDialog v-if="auditRow" ref="auditDialogRef" :row="auditRow" :logs="auditLogs" @submit="submitAudit" />
+      <AuditDialog
+        v-if="auditRow"
+        ref="auditDialogRef"
+        :row="auditRow"
+        :logs="auditLogs"
+        @submit="submitAudit"
+      />
       <template #footer>
         <button class="btn btn-plain" @click="auditVisible = false">取消</button>
         <button class="btn btn-primary" @click="auditDialogRef?.submit()">确定</button>
@@ -4637,5 +4716,33 @@ async function submitAudit({ pass, reason }) {
 .btn-primary:hover {
   filter: brightness(1.06);
   box-shadow: 0 16px 30px var(--primary-border-strong);
+}
+
+/* ===== 列表左下角金额合计（DataTable footer-extra） ===== */
+.order-sums {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 16px;
+  font-size: 12px;
+  color: var(--text-sub);
+  white-space: nowrap;
+}
+
+.order-sums__label {
+  font-weight: 600;
+  color: var(--text-main);
+}
+
+.order-sums__item {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+}
+
+.order-sums__value {
+  color: var(--text-main);
+  font-size: 13px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
 }
 </style>

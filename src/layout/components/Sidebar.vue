@@ -50,7 +50,7 @@ const isOpen = (key) => {
 
   if (searchingGroupKeys.value.has(key)) return true;
   if (closedKeys.value.has(key)) return false;
-  if (route.path === key || route.path.startsWith(`${key}/`)) return true;
+  if (route.path === key || route.path.startsWith(`${key}/`) || route.matched.some((record) => record.path === key)) return true;
   return openedKeys.value.has(key);
 };
 
@@ -122,7 +122,7 @@ const menus = computed(() => {
     });
 });
 
-const activeKey = computed(() => route.path);
+const activeKey = computed(() => route.meta.activeMenu || route.path);
 
 /* ================= 菜单模糊搜索 ================= */
 const keyword = ref('');

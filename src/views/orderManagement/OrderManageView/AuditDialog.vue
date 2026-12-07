@@ -4,6 +4,7 @@ import { useToast } from '../../../composables/useToast';
 import { orderApi, slotSourceText } from '../../../api/modules/order';
 import { STATUS_CLASS } from './mockData';
 import OrderLogTimeline from './OrderLogTimeline.vue';
+import OrderDeductLedger from './OrderDeductLedger.vue';
 
 /**
  * 订单审核弹窗内容（接口联调 + 原型 UI 恢复）
@@ -153,7 +154,8 @@ defineExpose({ submit });
 </script>
 
 <template>
-  <div class="audit-dialog">
+  <div class="audit-dialog-tab-pane">
+      <div class="audit-dialog">
     <!-- 支付凭证（仅平台内部可见） -->
     <section v-if="row.payVoucherUrl" class="au-section">
       <h4>支付凭证（仅平台内部可见）</h4>
@@ -243,6 +245,8 @@ defineExpose({ submit });
       </div>
     </section>
 
+    <OrderDeductLedger :row="row" />
+
     <!-- 打手信息（slots：playerName/clubName/takenAt/transferredAt，后端已补齐） -->
     <section v-if="players.length" class="au-section">
       <h4>打手信息</h4>
@@ -280,7 +284,6 @@ defineExpose({ submit });
       </div>
     </section>
 
-    <!-- 订单日志 -->
     <section class="au-section">
       <h4>订单日志</h4>
       <OrderLogTimeline :logs="logs" />
@@ -376,16 +379,26 @@ defineExpose({ submit });
       <h4>订单备注</h4>
       <p class="muted-text">{{ row.remark || '暂无备注' }}</p>
     </section>
+
+    <section class="au-section">
+      <h4>系统备注（仅平台内部）</h4>
+      <p class="muted-text">{{ row.systemRemark || '暂无系统备注' }}</p>
+    </section>
+      </div>
   </div>
 </template>
 
 <style scoped>
-.audit-dialog {
-  display: grid;
-  gap: 16px;
+.audit-dialog-tab-pane {
+  min-width: 0;
   max-height: 62vh;
   overflow: auto;
   padding-right: 4px;
+}
+
+.audit-dialog {
+  display: grid;
+  gap: 16px;
 }
 
 .au-section {

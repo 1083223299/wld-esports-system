@@ -19,15 +19,16 @@ import {
  * - 搜索区（按原型）：用户ID、用户名称、俱乐部ID、俱乐部名称、身份、收支类型、关联订单号、时间
  * - 列表（按原型）：身份/账号ID/账号昵称/收支类型/订单金额(收支额带正负号)/关联订单号/时间
  * - 收支金额和方向直接使用接口返回的 amount；平台行 ownerType=PLATFORM 显示为「平台」
- * - 关联订单号：原型为普通文本无跳转；当前按用户要求实现跳转——点击跳到订单管理-订单列表并带该订单号筛选定位
+ * - 关联订单号：原型为普通文本无跳转；当前按用户要求实现跳转——点击跳到订单管理-订单列表，
+ *   并按「第三方订单号」(thirdOrderNo) 预填筛选定位（财务流水关联的是支付/渠道第三方单号）
  */
 
 const router = useRouter();
 
-// 关联订单号点击：跳转订单管理-订单列表，预填本平台订单号筛选并查询定位
+// 关联订单号点击：跳转订单管理-订单列表，按第三方订单号预填筛选并查询定位
 function goOrder(orderNo) {
   if (!orderNo) return;
-  router.push({ path: '/orders/list', query: { orderNo } });
+  router.push({ path: '/orders/list', query: { thirdOrderNo: orderNo } });
 }
 
 // ===== Tab 切换（对应接口 walletType 参数） =====

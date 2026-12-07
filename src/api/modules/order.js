@@ -145,7 +145,10 @@ export const orderApi = {
    * @param {{scope?:string,page?:number,pageSize?:number,orderNo?:string,thirdOrderNo?:string,specKeyword?:string,specId?:number,
    *          status?:string,auditStatus?:string,orderType?:string,channelCode?:string,gameId?:number,
    *          ownerId?:number,frozen?:number,afterSale?:number,stored?:boolean|number,placeMode?:'NORMAL'|'CUSTOM',from?:string,to?:string}} params
-   * @returns {Promise<{total:number,page:number,pageSize:number,list:Array,statusCounts?:Record<string,number>}>}
+   * @returns {Promise<{total:number,page:number,pageSize:number,list:Array,statusCounts?:Record<string,number>,
+   *   sumAmount?:number,sumDispatchAmount?:number}>}
+   *   管理端列表额外返回当前筛选全量合计（与 total 同筛选，非当前页，无数据为 0）：
+   *   sumAmount=订单金额合计、sumDispatchAmount=派单价合计；俱乐部/打手列表不返回这两字段。
    */
   list: (params = {}) => request.get(`/api/admin/orders${buildQuery(params)}`),
 
@@ -254,10 +257,15 @@ export const orderApi = {
   /** 转单 POST /api/admin/orders/{id}/transfer（type: PUBLIC/CLUB_HALL，deduct 为扣款总额，扣款时 deductReason 必填、最多200字） */
   transfer: (id, data = {}) => request.post(`/api/admin/orders/${id}/transfer`, data),
 
+  /** 补偿登记 POST /api/admin/orders/{id}/compensation（amount > 0，reason 必填且最多200字，evidenceUrls 最多20个） */
+  compensation: (id, data = {}) => request.post(`/api/admin/orders/${id}/compensation`, data),
+
   /**
    * 进行中订单中途换打手 POST /api/admin/orders/{id}/mid-replace
    * body: { completedAmount, mode: ASSIGN|HALL|DAILIANTONG, targetPlayerId?,
-   *         dltOrderNo?, dltDispatchPrice?, remark?, evidenceUrl? }
+   *         dltOrderNo?, dltDispatchPrice?, remark?, evidenceUrl? }。
+   * ASSIGN 的 targetPlayerId 可跨俱乐部；HALL 固定进入公共大厅。
+   * completedAmount 必须大于 0 且小于剩余打手可得金额，多人订单按人头均分。
    */
   midReplace: (id, data = {}) => request.post(`/api/admin/orders/${id}/mid-replace`, data),
 

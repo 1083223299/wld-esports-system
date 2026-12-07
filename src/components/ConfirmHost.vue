@@ -14,7 +14,7 @@ function done(val) {
     :model-value="confirmState.visible"
     :title="confirmState.title"
     width="380px"
-    :z-index="300"
+    :z-index="3000"
     @update:model-value="done(false)"
   >
     <p>{{ confirmState.message }}</p>

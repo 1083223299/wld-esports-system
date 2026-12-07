@@ -47,15 +47,31 @@ body {
 
 /* ============ mac 适配（.is-mac 只在 macOS 挂载，Windows 不会命中） ============
  * 1) mac 使用系统窗口圆角（主进程已关闭 transparent），内部圆角归零，避免双圆角/黑边
- * 2) 左上角是系统红绿灯，标题栏左侧留白，避免遮挡面包屑与折叠按钮
+ * 2) 左上角的系统红绿灯（关闭/最小化/最大化）压的是「侧栏头部」而不是右侧顶栏：
+ *    之前给 .breadcrumb-row 加 84px 左内边距是让错了元素，红绿灯实际盖在侧栏 logo 上；
+ *    改为把侧栏头部整体下移、给红绿灯让出上方空间，顶栏与侧栏头部同高以保持分割线对齐
  * 3) 隐藏 Windows 风格的自绘窗口按钮（mac 用系统红绿灯）
  */
 .is-mac #app {
   border-radius: 0;
 }
 
+/* 红绿灯落在侧栏那一列，顶栏在侧栏右侧，不需要左侧让位，恢复默认内边距；
+ * 高度与侧栏头部统一为 80，避免出现错位台阶 */
 .is-mac #app .breadcrumb-row {
-  padding-left: 84px;
+  padding-left: 18px;
+  height: 80px;
+  min-height: 80px;
+}
+
+/* 侧栏头部给红绿灯让位：33(上留白) + 34(logo) + 12(下留白) = 79，加 1px 底边正好 80 */
+.is-mac #app .sidebar-header {
+  padding-top: 33px;
+}
+
+/* 收起状态同样是 80 高：35 + 36(logo) + 8 = 79，加 1px 底边正好 80 */
+.is-mac #app .sidebar.collapsed .sidebar-header {
+  padding: 35px 0 8px;
 }
 
 .is-mac #app .window-controls {

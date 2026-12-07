@@ -65,7 +65,7 @@ async function handleEscape() {
       v-if="modelValue"
       class="modal-overlay"
       :style="{ zIndex }"
-      @click.self="handleOverlayClick"
+      @click.self.stop="handleOverlayClick"
       @keydown.esc.stop.prevent="handleEscape"
     >
       <div class="modal-box" :style="{ width: `calc(${width} + 300px)`, height }">

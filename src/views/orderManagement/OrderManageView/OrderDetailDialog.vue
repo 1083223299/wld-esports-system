@@ -4,6 +4,9 @@ import { useToast } from '../../../composables/useToast';
 import { STATUS_CLASS } from './mockData';
 import { slotSourceText, orderApi } from '../../../api/modules/order';
 import OrderLogTimeline from './OrderLogTimeline.vue';
+import OrderDeductLedger from './OrderDeductLedger.vue';
+import OrderDialogTabs from './OrderDialogTabs.vue';
+import OrderCompensationTab from './OrderCompensationTab.vue';
 
 /**
  * 订单详情弹窗内容（查看视图，接口联调 + 原型 UI 恢复）
@@ -19,7 +22,18 @@ import OrderLogTimeline from './OrderLogTimeline.vue';
 const props = defineProps({
   row: { type: Object, required: true },
   logs: { type: Array, default: () => [] },
+  activeTab: { type: String, default: 'detail' },
 });
+const emit = defineEmits(['update:activeTab', 'compensation-registered']);
+const activeTab = computed({
+  get: () => props.activeTab,
+  set: (value) => emit('update:activeTab', value),
+});
+const showCompensationTab = computed(() => props.row.canRegisterCompensation === true);
+const dialogTabs = computed(() => [
+  { key: 'detail', label: '详情' },
+  ...(showCompensationTab.value ? [{ key: 'compensation', label: '补偿登记' }] : []),
+]);
 
 const { show } = useToast();
 
@@ -90,6 +104,9 @@ async function loadProfit() {
 }
 
 watch(() => props.row, loadProfit, { immediate: true });
+watch(showCompensationTab, (canCompensate) => {
+  if (activeTab.value === 'compensation' && !canCompensate) activeTab.value = 'detail';
+});
 
 const clientsText = computed(() =>
   props.row.clients ? String(props.row.clients).split(/[,，]/).filter(Boolean).join('、') : '—'
@@ -144,7 +161,10 @@ async function copyText(text) {
 </script>
 
 <template>
-  <div class="order-detail">
+  <div class="order-detail-tabs">
+    <OrderDialogTabs v-if="showCompensationTab" :model-value="activeTab" :tabs="dialogTabs" @update:model-value="activeTab = $event" />
+    <div v-show="activeTab === 'detail'" class="order-detail-tab-pane">
+      <div class="order-detail">
     <section v-if="row.payVoucherUrl" class="detail-section">
       <h4>支付凭证（仅平台内部可见）</h4>
       <el-image :src="row.payVoucherUrl" style="width: 120px; height: 120px" fit="contain" alt="支付凭证" :preview-src-list="[row.payVoucherUrl]" preview-teleported />
@@ -218,6 +238,8 @@ async function copyText(text) {
         <strong v-else class="muted-text">暂无上传</strong>
       </div>
     </section>
+
+    <OrderDeductLedger :row="row" />
 
     <!-- 存单（三角洲订单展示；详情 hold 对象：form/stored/warrantyTarget/reason/rounds/shots/doneAmount/remainAmount/remark） -->
     <section v-if="showDeposit" class="detail-section">
@@ -319,7 +341,6 @@ async function copyText(text) {
       <p v-if="profitState.error" class="muted-text">{{ profitState.error }}</p>
     </section>
 
-    <!-- 订单日志（接口：logs） -->
     <section class="detail-section">
       <h4>订单日志</h4>
       <OrderLogTimeline :logs="logs" />
@@ -385,16 +406,40 @@ async function copyText(text) {
       <h4>订单备注</h4>
       <p class="muted-text">{{ row.remark || '暂无备注' }}</p>
     </section>
+      </div>
+    </div>
+    <div v-if="showCompensationTab" v-show="activeTab === 'compensation'" class="order-detail-compensation-pane">
+      <OrderCompensationTab :row="row" @success="emit('compensation-registered', $event)" />
+    </div>
   </div>
 </template>
 
 <style scoped>
-.order-detail {
+.order-detail-tabs {
   display: grid;
-  gap: 18px;
+  min-width: 0;
+}
+
+.order-detail-tab-pane {
   max-height: 62vh;
   overflow: auto;
   padding-right: 4px;
+}
+
+.order-detail-compensation-pane {
+  max-height: 62vh;
+  overflow: auto;
+  padding-right: 4px;
+}
+
+.order-detail-compensation-pane {
+  display: grid;
+  gap: 16px;
+}
+
+.order-detail {
+  display: grid;
+  gap: 18px;
 }
 
 .detail-owner {
