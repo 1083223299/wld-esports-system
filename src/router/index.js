@@ -224,6 +224,8 @@ const routes = [
             path: 'order-channel-stats',
             name: 'OrderChannelStats',
             component: () => import('../views/financialManagement/OrderChannelStatsView/index.vue'),
+            // 已并入「经营收益」分渠道表：侧边栏隐藏，但保留路由与真实接口页面，便于数字对照，接口补齐后删除
+            hidden: true,
             meta: { title: '渠道订单统计', roles: ['admin', 'finance'] },
           },
         ],

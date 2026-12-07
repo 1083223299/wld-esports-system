@@ -11,7 +11,8 @@ import { createRemoteOptions } from '../remoteOptions';
 /**
  * 财务管理 > 资金支出
  * 当前为界面先行版本：接口尚未提供，不请求后端、不展示模拟资金记录。
- * 业务类型：支出 EXPENSE / 退款 REFUND / 提现 WITHDRAWAL；空值表示全部。
+ * 业务类型：支出 EXPENSE / 退款 REFUND；空值表示全部。
+ * 提现已整体移至「提现明细」，本页不再展示，避免同一笔打款在两处重复出现。
  * 渠道平级展示：企微 / 微信 / 支付宝 / 小红书 / 抖音 / 代练通等；编码以后端最终字典为准。
  */
 
@@ -19,7 +20,6 @@ const BIZ_TABS = [
   { label: '全部', value: '' },
   { label: '支出', value: 'EXPENSE' },
   { label: '退款', value: 'REFUND' },
-  { label: '提现', value: 'WITHDRAWAL' },
 ];
 
 // 不归入“私域”分类；后续新增渠道与现有渠道平级追加。
@@ -44,7 +44,6 @@ const STATUS_OPTIONS = [
 const BIZ_TYPE_MAP = {
   EXPENSE: '支出',
   REFUND: '退款',
-  WITHDRAWAL: '提现',
 };
 
 const STATUS_MAP = {
@@ -164,13 +163,14 @@ function roundMoney(value) {
 
 /**
  * 本地演示数据：按时间、渠道、交易对象、单号、状态过滤。
- * 业务类型不在这里过滤，汇总卡片要保持支出/退款/提现各类型的横向对比。
+ * 提现记录在此直接排除：提现已整体移至「提现明细」，本页不再展示。
  */
 const scopeRecords = computed(() => {
   const [start, end] = filter.timeRange || [];
   const orderNo = String(filter.orderNo || '').trim();
   const thirdOrderNo = String(filter.thirdOrderNo || '').trim();
   return MOCK_FUND_RECORDS.filter((row) => {
+    if (row.bizType === 'WITHDRAWAL') return false;
     if (activeChannel.value && row.channelCode !== activeChannel.value) return false;
     if (filter.status && row.status !== filter.status) return false;
     if (filter.clubId && Number(row.clubId) !== Number(filter.clubId)) return false;
@@ -203,9 +203,6 @@ const summary = computed(() => {
     expenseCount: 0,
     refundAmount: 0,
     refundCount: 0,
-    withdrawalSuccessAmount: 0,
-    withdrawalProcessingAmount: 0,
-    withdrawalFailedAmount: 0,
   };
   scopeRecords.value.forEach((row) => {
     if (row.bizType === 'EXPENSE') {
@@ -214,10 +211,6 @@ const summary = computed(() => {
     } else if (row.bizType === 'REFUND') {
       result.refundAmount += row.amount;
       result.refundCount += 1;
-    } else if (row.bizType === 'WITHDRAWAL') {
-      if (row.status === 'SUCCESS') result.withdrawalSuccessAmount += row.amount;
-      else if (row.status === 'FAILED') result.withdrawalFailedAmount += row.amount;
-      else result.withdrawalProcessingAmount += row.amount;
     }
   });
   Object.keys(result).forEach((key) => { result[key] = roundMoney(result[key]); });
@@ -227,9 +220,6 @@ const summary = computed(() => {
 const summaryCards = computed(() => [
   { title: '支出合计', value: summary.value.expenseAmount, hint: `共 ${summary.value.expenseCount} 笔`, tone: 'warning' },
   { title: '退款合计', value: summary.value.refundAmount, hint: `共 ${summary.value.refundCount} 笔`, tone: 'danger' },
-  { title: '提现成功', value: summary.value.withdrawalSuccessAmount, hint: '已成功打款金额', tone: 'success' },
-  { title: '处理中金额', value: summary.value.withdrawalProcessingAmount, hint: '提现处理中 / 挂起', tone: 'warning' },
-  { title: '失败金额', value: summary.value.withdrawalFailedAmount, hint: '打款失败需核查原因', tone: 'danger' },
 ]);
 
 const total = computed(() => displayRecords.value.length);
@@ -245,7 +235,7 @@ const pageSize = ref(10);
 const detailVisible = ref(false);
 const selectedRow = ref(null);
 
-/** 根据业务类型补充差异列，避免支出、退款、提现所有字段同时堆在列表中。 */
+/** 根据业务类型补充差异列，避免支出、退款所有字段同时堆在列表中。 */
 const columns = computed(() => {
   const result = [
     { key: 'bizType', title: '业务类型', width: 90 },
@@ -253,10 +243,6 @@ const columns = computed(() => {
     { key: 'amount', title: '金额(元)', width: 120 },
     { key: 'counterpartyName', title: '交易对象', width: 140 },
   ];
-
-  if (activeBizType.value === 'WITHDRAWAL') {
-    result.push({ key: 'receiverAccount', title: '收款账户', width: 160 });
-  }
 
   result.push(
     { key: 'orderNo', title: activeBizType.value === 'REFUND' ? '原订单号' : '关联订单号', width: 170 },
@@ -269,7 +255,7 @@ const columns = computed(() => {
   }
 
   result.push(
-    { key: 'reason', title: activeBizType.value === 'WITHDRAWAL' ? '失败原因' : '事由/原因', width: 180 },
+    { key: 'reason', title: '事由/原因', width: 180 },
     { key: 'occurredAt', title: '发生时间', width: 165 },
     { key: 'op', title: '操作', width: 80 },
   );
@@ -341,7 +327,7 @@ function openDetail(row) {
     <header class="page-header">
       <div>
         <h1>资金支出</h1>
-        <p>集中核对支出、退款、提现及其所属渠道；提现不重复计入经营成本</p>
+        <p>集中核对运营支出与客户退款及其所属渠道；提现请到「提现明细」跟进</p>
       </div>
       <span class="api-pending" title="当前为本地演示数据，资金记录与金额均为虚拟值；接口接入后按真实账务展示">界面预览 · 本地演示数据</span>
     </header>
@@ -402,7 +388,7 @@ function openDetail(row) {
       <div class="section-heading">
         <div>
           <h2>资金明细</h2>
-          <p>支出看事由与凭证，退款关联原订单，提现查看收款账户及失败原因</p>
+          <p>支出看事由与凭证，退款关联原订单；提现不在此展示</p>
         </div>
         <span class="current-filter">{{ BIZ_TYPE_MAP[activeBizType] || '全部类型' }} · {{ CHANNEL_TABS.find((item) => item.value === activeChannel)?.label }}</span>
       </div>
@@ -439,7 +425,6 @@ function openDetail(row) {
         <div class="expense-detail__row"><span>交易对象</span><span>{{ selectedRow.counterpartyName || '—' }}</span></div>
         <div class="expense-detail__row"><span>关联订单号</span><span>{{ selectedRow.orderNo || '—' }}</span></div>
         <div class="expense-detail__row"><span>第三方单号</span><span>{{ selectedRow.thirdOrderNo || '—' }}</span></div>
-        <div v-if="selectedRow.receiverAccount" class="expense-detail__row"><span>收款账户</span><span>{{ selectedRow.receiverAccount }}</span></div>
         <div class="expense-detail__row"><span>事由/原因</span><span>{{ selectedRow.reason || '—' }}</span></div>
         <div class="expense-detail__row"><span>发生时间</span><span>{{ selectedRow.occurredAt || '—' }}</span></div>
       </div>
@@ -507,7 +492,7 @@ function openDetail(row) {
 }
 .tab-button.active { border-color: var(--primary); background: var(--primary); color: var(--text-invert); }
 
-.summary-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; margin-bottom: 16px; }
+.summary-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-bottom: 16px; }
 .summary-card { min-width: 0; padding: 14px 16px; border: 1px solid var(--border); border-radius: 12px; background: var(--bg-card); }
 .summary-card__title { color: var(--text-sub); font-size: 13px; }
 .summary-card__value { margin-top: 9px; color: var(--text-main); font-size: 23px; font-weight: 700; font-variant-numeric: tabular-nums; }
@@ -526,7 +511,6 @@ function openDetail(row) {
 .biz-badge { color: var(--text-sub); background: var(--bg-hover); }
 .biz-badge--expense { color: #b45309; background: rgba(245, 158, 11, 0.12); }
 .biz-badge--refund { color: #d92d20; background: rgba(217, 45, 32, 0.08); }
-.biz-badge--withdrawal { color: #2563eb; background: rgba(37, 99, 235, 0.1); }
 .status-success { color: #0f9f6e; background: rgba(15, 159, 110, 0.08); }
 .status-warning { color: #b45309; background: rgba(245, 158, 11, 0.12); }
 .status-danger { color: #d92d20; background: rgba(217, 45, 32, 0.08); }
@@ -538,12 +522,8 @@ function openDetail(row) {
 .expense-detail__row > span:first-child { flex: 0 0 84px; color: var(--text-sub); }
 .expense-detail__row > span:last-child { text-align: right; overflow-wrap: anywhere; }
 
-@media (max-width: 1280px) {
-  .summary-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-}
-
 @media (max-width: 720px) {
-  .summary-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .summary-grid { grid-template-columns: repeat(1, minmax(0, 1fr)); }
   .page-header,
   .section-heading,
   .filter-tabs__row { align-items: flex-start; flex-direction: column; }
