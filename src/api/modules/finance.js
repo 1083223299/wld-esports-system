@@ -81,6 +81,9 @@ export const BIZ_TYPE_OPTIONS = (() => {
 
 /* ================= 查询参数组装（空值自动剔除） ================= */
 
+// 网关按 X-Wld-Client 头区分三端路由，管理端固定传 ADMIN
+const ADMIN_HEADERS = { 'X-Wld-Client': 'ADMIN' };
+
 function buildQuery(params = {}) {
   const qs = new URLSearchParams();
   Object.entries(params).forEach(([key, value]) => {
@@ -115,4 +118,54 @@ export const financeApi = {
    * @returns {Promise<{total:number,page:number,pageSize:number,list:Array}>}
    */
   txns: (params = {}) => request.get(`/api/admin/finance/txns${buildQuery(params)}`),
+
+  /**
+   * 渠道字典 GET /api/admin/finance/channels
+   * - 返回真实落库编码（如企微为 C1793277216285002），筛选与展示一律以字典为准
+   * - 渠道平级，不做「私域」归并；字典有几条前端渲染几条
+   * @returns {Promise<Array<{code:string,name:string,enabled:boolean}>>}
+   */
+  channels: () => request.get('/api/admin/finance/channels', ADMIN_HEADERS),
+
+  /**
+   * 经营收益汇总 GET /api/admin/finance/profit/summary
+   * @param {{from?:string,to?:string,channelCode?:string,clubId?:string|number,
+   *          playerId?:string|number,specKeyword?:string,orderNo?:string}} params
+   * @returns {Promise<{orderAmount:number,orderCount:number,dispatchAmount:number,
+   *   platformProfit:number,profitRate:number,refundAmount:number,refundCount:number,refundRate:number,
+   *   playerShareAmount:number,playerCount:number,clubShareAmount:number,clubCount:number,
+   *   expenseAmount:number,expenseCount:number,withdrawalAmount:number,
+   *   withdrawalSuccessAmount:number,withdrawalProcessingAmount:number,withdrawalFailedAmount:number}>}
+   */
+  profitSummary: (params = {}) =>
+    request.get(`/api/admin/finance/profit/summary${buildQuery(params)}`, ADMIN_HEADERS),
+
+  /**
+   * 分渠道经营情况 GET /api/admin/finance/profit/channels
+   * - list 每个渠道一行（无业务也返回 0），total 为合计行，前端不自行加总
+   * @param {object} params 同 profitSummary
+   * @returns {Promise<{list:Array<object>,total:object}>}
+   */
+  profitChannels: (params = {}) =>
+    request.get(`/api/admin/finance/profit/channels${buildQuery(params)}`, ADMIN_HEADERS),
+
+  /**
+   * 资金支出明细 GET /api/admin/finance/fund-expenses
+   * - bizType: EXPENSE 支出 / REFUND 退款，空=全部（不含提现）
+   * @param {{bizType?:string,channelCode?:string,from?:string,to?:string,clubId?:string|number,
+   *          playerId?:string|number,orderNo?:string,thirdOrderNo?:string,status?:string,
+   *          page?:number,pageSize?:number}} params
+   * @returns {Promise<{total:number,page:number,pageSize:number,amountTotal:number,list:Array}>}
+   */
+  fundExpenses: (params = {}) =>
+    request.get(`/api/admin/finance/fund-expenses${buildQuery(params)}`, ADMIN_HEADERS),
+
+  /**
+   * 资金支出汇总 GET /api/admin/finance/fund-expenses/summary
+   * @param {object} params 同 fundExpenses（不含分页）
+   * @returns {Promise<{expenseAmount:number,expenseCount:number,refundAmount:number,
+   *   refundCount:number,currentAmountTotal:number}>}
+   */
+  fundExpensesSummary: (params = {}) =>
+    request.get(`/api/admin/finance/fund-expenses/summary${buildQuery(params)}`, ADMIN_HEADERS),
 };
